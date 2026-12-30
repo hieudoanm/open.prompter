@@ -9,9 +9,11 @@ Native cross-platform teleprompter built with Rust, Rune, and rune-kit.
 - Speed, type size and text inset controls
 - Horizontal/vertical mirroring for beam-splitter rigs
 - High-contrast centered reading guide
+- Floating-pill view mode: a capsule floating near the top of the display with
+  a compact script preview, playback transport and speed controls
 - Light/dark/system application theme
 - Keyboard shortcuts: `⌘O` open, `⌘S` save, `⌘N` new, `⌘P` play/pause,
-  `⌘R` reset (`Ctrl` equivalents off macOS)
+  `⌘R` reset (`Ctrl` equivalents off macOS); `Esc` leaves floating-pill mode
 
 ## Run
 

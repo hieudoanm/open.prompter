@@ -1,5 +1,5 @@
 use open_prompter_rune::script;
-use open_prompter_rune::state::{State, FONT_MAX, FONT_MIN};
+use open_prompter_rune::state::{State, ViewMode, FONT_MAX, FONT_MIN};
 use rune::{ScrollPos, ScrollSource, Tx};
 
 #[test]
@@ -96,4 +96,50 @@ fn programmatic_scroll_lag_does_not_rewind_playback_target() {
     pos.offset = [0.0, 30.0];
     s.stage_scrolled(pos, &mut tx);
     assert_eq!(s.scroll_y, 30.0);
+}
+
+#[test]
+fn floating_pill_mode_switches_without_window_handles() {
+    let mut s = State::new();
+    assert_eq!(s.view_mode, ViewMode::Studio);
+    s.set_view_mode(ViewMode::FloatingPill);
+    assert_eq!(s.view_mode, ViewMode::FloatingPill);
+    assert_eq!(s.view_mode_label(), "Floating pill");
+    s.toggle_floating_pill();
+    assert_eq!(s.view_mode, ViewMode::Studio);
+}
+
+#[test]
+fn inactive_studio_poll_does_not_reset_floating_playback_clock() {
+    let mut s = State::new();
+    s.set_view_mode(ViewMode::FloatingPill);
+    s.playing = true;
+    s.speed = 100.0;
+    s.max_scroll_y = 100.0;
+    s.pill_max_scroll_y = 50.0;
+    let mut tx = Tx::default();
+
+    assert!(!s.poll_floating(1.0, &mut tx));
+    assert!(!s.poll(1.0, &mut tx));
+    assert!(!s.poll_floating(1.05, &mut tx));
+    assert_eq!(s.scroll_y, 5.0);
+    assert_eq!(s.pill_target_scroll_y(), 2.5);
+}
+
+#[test]
+fn floating_pill_playback_is_authoritative_and_scales_target() {
+    let mut s = State::new();
+    s.set_view_mode(ViewMode::FloatingPill);
+    s.playing = true;
+    s.speed = 100.0;
+    s.max_scroll_y = 10.0;
+    s.pill_max_scroll_y = 20.0;
+    let mut tx = Tx::default();
+
+    assert!(!s.poll(0.0, &mut tx));
+    assert_eq!(s.scroll_y, 0.0);
+    assert!(!s.poll_floating(0.0, &mut tx));
+    assert!(!s.poll_floating(0.05, &mut tx));
+    assert_eq!(s.scroll_y, 5.0);
+    assert_eq!(s.pill_target_scroll_y(), 10.0);
 }

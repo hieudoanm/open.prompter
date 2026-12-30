@@ -5,11 +5,15 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rune::{ScrollGlide, ScrollPos, ScrollSource, Spring, TextEdit, Tx};
+use rune::{
+    Align, CloseResponse, DisplayTarget, OverlayPlacement, ScreenEdge, ScrollGlide, ScrollPos,
+    ScrollSource, Spring, TextEdit, Tx, WindowHandle,
+};
 
 use crate::script::{self, ScriptStats};
 
 pub const PROMPTER_SCROLL_KEY: &str = "prompter-scroll";
+pub const PILL_SCROLL_KEY: &str = "pill-prompter-scroll";
 const PLAYBACK_SPRING: Spring = Spring::new(0.18, 0.0);
 pub const SPEED_MIN: f32 = 20.0;
 pub const SPEED_MAX: f32 = 240.0;
@@ -67,6 +71,23 @@ impl ThemeMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewMode {
+    /// The normal editor + full prompter window.
+    Studio,
+    /// A compact capsule floating near the top of the display.
+    FloatingPill,
+}
+
+impl ViewMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Studio => "Studio",
+            Self::FloatingPill => "Floating pill",
+        }
+    }
+}
+
 pub struct State {
     pub doc: TextEdit,
     /// File the script was loaded from / will save to (`None` = untitled).
@@ -90,6 +111,13 @@ pub struct State {
     pub stage_w: f32,
     pub stage_h: f32,
     pub editor_h: f32,
+    pub view_mode: ViewMode,
+    /// Last measured maximum scroll extent in the floating pill.
+    pub pill_max_scroll_y: f32,
+    pill_viewport_h: f32,
+    pill_command_y: f32,
+    main_window: Option<WindowHandle>,
+    floating_window: Option<WindowHandle>,
     last_poll: Option<f64>,
     pub notice: Option<Notice>,
     pub theme: ThemeMode,
@@ -114,10 +142,67 @@ impl State {
             stage_w: 0.0,
             stage_h: 0.0,
             editor_h: 420.0,
+            view_mode: ViewMode::Studio,
+            pill_max_scroll_y: 0.0,
+            pill_viewport_h: 40.0,
+            pill_command_y: f32::NAN,
+            main_window: None,
+            floating_window: None,
             last_poll: None,
             notice: None,
             theme: ThemeMode::from_env(),
         }
+    }
+
+    pub fn attach_main_window(&mut self, handle: WindowHandle) {
+        self.main_window = Some(handle);
+    }
+
+    pub fn attach_floating_window(&mut self, handle: WindowHandle) {
+        self.floating_window = Some(handle);
+    }
+
+    pub fn view_mode_label(&self) -> &'static str {
+        self.view_mode.label()
+    }
+
+    /// Switches between the full studio window and the compact floating pill.
+    /// Window handles are absent in headless tests, so the mode itself remains
+    /// independently testable.
+    pub fn set_view_mode(&mut self, mode: ViewMode) {
+        if self.view_mode == mode {
+            return;
+        }
+        self.view_mode = mode;
+        // Only the visible surface advances playback. Resetting the frame clock
+        // prevents the hidden interval becoming one large playback jump.
+        self.last_poll = None;
+        match mode {
+            ViewMode::FloatingPill => {
+                if let Some(window) = &self.floating_window {
+                    place_floating_window(window);
+                    window.show();
+                }
+                if let Some(window) = &self.main_window {
+                    window.hide();
+                }
+            }
+            ViewMode::Studio => {
+                if let Some(window) = &self.main_window {
+                    window.open();
+                }
+                if let Some(window) = &self.floating_window {
+                    window.hide();
+                }
+            }
+        }
+    }
+
+    pub fn toggle_floating_pill(&mut self) {
+        self.set_view_mode(match self.view_mode {
+            ViewMode::Studio => ViewMode::FloatingPill,
+            ViewMode::FloatingPill => ViewMode::Studio,
+        });
     }
 
     pub fn stats(&self) -> ScriptStats {
@@ -219,10 +304,17 @@ impl State {
         self.editor_open = !self.editor_open;
     }
 
+    fn active_scroll_key(&self) -> &'static str {
+        match self.view_mode {
+            ViewMode::Studio => PROMPTER_SCROLL_KEY,
+            ViewMode::FloatingPill => PILL_SCROLL_KEY,
+        }
+    }
+
     pub fn toggle_playing(&mut self, tx: &mut Tx) {
         if !self.playing && self.max_scroll_y > 1.0 && self.scroll_y >= self.max_scroll_y - 1.0 {
             self.scroll_y = 0.0;
-            tx.scroll_to_instant(PROMPTER_SCROLL_KEY, 0.0, 0.0);
+            tx.scroll_to_instant(self.active_scroll_key(), 0.0, 0.0);
         }
         self.playing = !self.playing;
         self.last_poll = None;
@@ -235,12 +327,12 @@ impl State {
         self.playing = false;
         self.scroll_y = 0.0;
         self.last_poll = None;
-        tx.scroll_to_instant(PROMPTER_SCROLL_KEY, 0.0, 0.0);
+        tx.scroll_to_instant(self.active_scroll_key(), 0.0, 0.0);
     }
 
     pub fn jump_by(&mut self, amount: f32, tx: &mut Tx) {
         self.scroll_y = script::clamp(self.scroll_y + amount, 0.0, self.max_scroll_y.max(0.0));
-        tx.scroll_to_instant(PROMPTER_SCROLL_KEY, 0.0, self.scroll_y);
+        tx.scroll_to_instant(self.active_scroll_key(), 0.0, self.scroll_y);
     }
 
     pub fn set_speed(&mut self, speed: f32) {
@@ -279,8 +371,10 @@ impl State {
         }
     }
 
-    /// Frame-clock playback step. `time` is seconds since application start.
-    pub fn poll(&mut self, time: f64, tx: &mut Tx) -> bool {
+    /// Advances the canonical playback position. The position is measured in
+    /// studio-stage points so playback duration stays stable when the compact
+    /// pill lays the same script out at a different width and type size.
+    fn advance_playback(&mut self, time: f64) -> bool {
         let dt = self
             .last_poll
             .map(|last| (time - last).clamp(0.0, 0.1) as f32)
@@ -291,18 +385,44 @@ impl State {
         }
 
         self.scroll_y += self.speed * dt;
-        let mut finished = false;
         if self.max_scroll_y > 0.0 && self.scroll_y >= self.max_scroll_y {
             self.scroll_y = self.max_scroll_y;
             self.playing = false;
-            finished = true;
+            true
+        } else {
+            false
         }
+    }
+
+    fn finish_playback_frame(&mut self, finished: bool) -> bool {
+        if finished {
+            self.notice = Some(Notice {
+                text: "End of script".to_string(),
+                is_error: false,
+            });
+        }
+        finished
+    }
+
+    fn glide_playback_scroll(key: &'static str, y: f32, tx: &mut Tx) {
         tx.scroll_to_glide(
-            PROMPTER_SCROLL_KEY,
+            key,
             0.0,
-            self.scroll_y,
+            y,
             ScrollGlide::new().spring(PLAYBACK_SPRING).pre_jump(false),
         );
+    }
+
+    /// Frame-clock playback step for the studio window. `time` is seconds
+    /// since application start.
+    pub fn poll(&mut self, time: f64, tx: &mut Tx) -> bool {
+        if self.view_mode != ViewMode::Studio {
+            return false;
+        }
+        let finished = self.advance_playback(time);
+        if self.playing || finished {
+            Self::glide_playback_scroll(PROMPTER_SCROLL_KEY, self.scroll_y, tx);
+        }
         if self.playing {
             // The scroll transaction itself is live; rebuilding the view every
             // display frame just to move the same text would waste the frame.
@@ -310,14 +430,58 @@ impl State {
             tx.wake_after(Duration::ZERO);
             false
         } else {
-            if finished {
-                self.notice = Some(Notice {
-                    text: "End of script".to_string(),
-                    is_error: false,
-                });
-            }
-            finished
+            self.finish_playback_frame(finished)
         }
+    }
+
+    /// Frame-clock playback step for the floating pill. The pill scales the
+    /// canonical studio progress into its own measured scroll extent.
+    pub fn poll_floating(&mut self, time: f64, tx: &mut Tx) -> bool {
+        if self.view_mode != ViewMode::FloatingPill {
+            return false;
+        }
+        let finished = self.advance_playback(time);
+        let target = self.pill_target_scroll_y();
+        if self.playing || finished {
+            Self::glide_playback_scroll(PILL_SCROLL_KEY, target, tx);
+            self.pill_command_y = target;
+        } else if !same_scroll_target(self.pill_command_y, target) {
+            // Paused poll frames are event-driven. Catching up here keeps the
+            // compact viewport in sync after reset, open, jump, and type-size
+            // changes without continuously redrawing the pill.
+            tx.scroll_to_instant(PILL_SCROLL_KEY, 0.0, target);
+            self.pill_command_y = target;
+            tx.live_only();
+        }
+        if self.playing {
+            tx.live_only();
+            tx.wake_after(Duration::ZERO);
+            false
+        } else {
+            self.finish_playback_frame(finished)
+        }
+    }
+
+    /// The canonical playback progress mapped into the pill's scroll extent.
+    pub fn pill_target_scroll_y(&self) -> f32 {
+        if self.max_scroll_y <= 0.0 || self.pill_max_scroll_y <= 0.0 {
+            0.0
+        } else {
+            self.progress() * self.pill_max_scroll_y
+        }
+    }
+
+    /// Snap the studio viewport to the canonical playback position. Called
+    /// when the studio window becomes visible again after pill playback.
+    pub fn sync_stage_scroll(&mut self, tx: &mut Tx) {
+        tx.scroll_to_instant(PROMPTER_SCROLL_KEY, 0.0, self.scroll_y);
+    }
+
+    /// Snap the pill viewport to the canonical playback position.
+    pub fn sync_floating_scroll(&mut self, tx: &mut Tx) {
+        let target = self.pill_target_scroll_y();
+        tx.scroll_to_instant(PILL_SCROLL_KEY, 0.0, target);
+        self.pill_command_y = target;
     }
 
     /// Tracks the real viewport extent and position. User scrolls become the
@@ -351,6 +515,20 @@ impl State {
         }
     }
 
+    /// Tracks the compact viewport's own extent. It is intentionally inert to
+    /// direct scrolling; playback position remains canonical in studio points
+    /// and is mapped proportionally into this smaller layout.
+    pub fn pill_scrolled(&mut self, pos: ScrollPos, tx: &mut Tx) {
+        let extent_changed = (pos.max[1].max(0.0) - self.pill_max_scroll_y).abs() > 0.5;
+        let size_changed = (pos.viewport[1] - self.pill_viewport_h).abs() > 0.5;
+        self.pill_max_scroll_y = pos.max[1].max(0.0);
+        self.pill_viewport_h = pos.viewport[1];
+        if extent_changed || size_changed {
+            self.sync_floating_scroll(tx);
+        }
+        tx.live_only();
+    }
+
     pub fn set_stage_size(&mut self, w: f32, h: f32) {
         if w.is_finite() && w > 0.0 {
             self.stage_w = w;
@@ -378,6 +556,48 @@ impl State {
 impl Default for State {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+fn same_scroll_target(a: f32, b: f32) -> bool {
+    a.is_finite() && (a - b).abs() <= 0.5
+}
+
+fn place_floating_window(window: &WindowHandle) {
+    window.place(
+        DisplayTarget::Primary,
+        OverlayPlacement::Edge {
+            edge: ScreenEdge::Top,
+            margin: 36.0,
+            align: Align::Center,
+            inset: 0.0,
+        },
+    );
+}
+
+/// Shared-window poll adapter (`SharedWindowSpec` carries a function pointer).
+pub fn floating_poll(s: &mut State, time: f64, tx: &mut Tx) -> bool {
+    s.poll_floating(time, tx)
+}
+
+/// Re-sync the compact viewport whenever the pill is shown.
+pub fn floating_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
+    if visible {
+        s.sync_floating_scroll(tx);
+    }
+}
+
+/// A close request on the pill means "leave the compact mode", not "strand
+/// the app with every window hidden".
+pub fn floating_close_request(s: &mut State, _tx: &mut Tx) -> CloseResponse {
+    s.set_view_mode(ViewMode::Studio);
+    CloseResponse::Defer
+}
+
+/// Re-sync the full stage whenever the studio window returns from pill mode.
+pub fn main_visibility(s: &mut State, visible: bool, tx: &mut Tx) {
+    if visible && s.view_mode == ViewMode::Studio {
+        s.sync_stage_scroll(tx);
     }
 }
 
