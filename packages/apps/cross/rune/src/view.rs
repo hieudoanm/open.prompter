@@ -97,6 +97,7 @@ fn editor_pane(s: &State, k: &Kit) -> El {
         .build(k);
 
     col()
+        .key("editor-pane")
         .w(350.0)
         .h_full()
         .min_h(0.0)
@@ -323,6 +324,7 @@ fn prompter_pane(s: &State, k: &Kit) -> El {
         k.c.text_faint
     };
     col()
+        .key("prompter-pane")
         .grow(1.0)
         .flex_basis(0.0)
         .min_w(0.0)
