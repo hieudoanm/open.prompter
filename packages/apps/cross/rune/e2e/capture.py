@@ -32,16 +32,26 @@ def write_script(name: str, events: list) -> Path:
     return path
 
 
-# name -> (snap at seconds, replay script path or None)
+# name -> dict(at, script, size, scale, window)
 def scenarios() -> dict:
     play = write_script("play", [{"t": 0.2, "type": "key", "name": "p", "cmd": True}])
+    pill = write_script(
+        "pill",
+        [
+            {"t": 0.1, "window": "main"},
+            {"t": 0.3, "type": "tap", "key": "floating-pill-mode"},
+            {"t": 1.0, "window": "floating-pill"},
+            {"t": 1.2, "type": "tap", "key": "pill-play-toggle"},
+        ],
+    )
     return {
-        "00-studio": ("2", None),
-        "01-playing": ("6", play),
+        "00-studio": {"at": "2", "script": None, "size": SIZE, "scale": SCALE, "window": None},
+        "01-playing": {"at": "6", "script": play, "size": SIZE, "scale": SCALE, "window": None},
+        "02-pill": {"at": "5", "script": pill, "size": "760x72", "scale": "2", "window": "floating-pill"},
     }
 
 
-def run(binary: Path, theme: str, name: str, at: str, script: Path | None) -> bool:
+def run(binary: Path, theme: str, name: str, sc: dict) -> bool:
     env = dict(os.environ)
     env["RUNE_THEME"] = theme
     out = SHOTS / theme / f"{name}.png"
@@ -49,12 +59,14 @@ def run(binary: Path, theme: str, name: str, at: str, script: Path | None) -> bo
     cmd = [
         str(binary),
         "--snap", str(out),
-        "--at", at,
-        "--size", SIZE,
-        "--scale", SCALE,
+        "--at", sc["at"],
+        "--size", sc["size"],
+        "--scale", sc["scale"],
     ]
-    if script:
-        cmd += ["--script", str(script)]
+    if sc["script"]:
+        cmd += ["--script", str(sc["script"])]
+    if sc["window"]:
+        cmd += ["--window", sc["window"]]
     proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
     if proc.returncode != 0 or not out.exists():
         print(f"FAIL {theme}/{name}: rc={proc.returncode}\n{proc.stderr[-1000:]}")
@@ -77,10 +89,10 @@ def main() -> int:
     themes = ["light", "dark"] if args.theme == "both" else [args.theme]
     results = []
     for theme in themes:
-        for name, (at, script) in scenarios().items():
+        for name, sc in scenarios().items():
             if args.scenario and not name.startswith(args.scenario):
                 continue
-            results.append(run(BINARY, theme, name, at, script))
+            results.append(run(BINARY, theme, name, sc))
 
     ok = all(results)
     print(f"\n{'PASS' if ok else 'FAIL'}: {sum(results)}/{len(results)} scenarios")

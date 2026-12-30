@@ -2,6 +2,14 @@
 
 Native cross-platform teleprompter built with Rust, Rune, and rune-kit.
 
+## Screenshots
+
+| Studio                                                 | Playing                                                  |
+| ------------------------------------------------------ | -------------------------------------------------------- |
+| ![OpenPrompter studio](screenshots/dark/00-studio.png) | ![OpenPrompter playing](screenshots/dark/01-playing.png) |
+
+![OpenPrompter floating-pill view](screenshots/dark/02-pill.png)
+
 ## Features
 
 - Plain-text/Markdown script editing with open/save support
