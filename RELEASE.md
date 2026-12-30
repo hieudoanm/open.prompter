@@ -1,20 +1,8 @@
-# Release process
+# OpenPrompter — latest build
 
-open.prompter ships two kinds of artifacts: the native teleprompter binaries
-built by the Rune desktop app, and the landing site deployed to GitHub Pages.
-
-## Binary releases
-
-Binary releases are rolling: the `latest` tag always points at the most recent
-successful build of `master`.
-
-```bash
-scripts/release.sh            # dispatch ci-release.yaml for the default branch
-scripts/release.sh latest     # same, explicit
-```
-
-`ci-release.yaml` collects the per-platform artifacts produced by
-`ci-cross-rune.yaml` and attaches them to the `latest` release:
+The `latest` release is a rolling build of `master` — the native teleprompter
+binary for every supported platform, attached to the
+[latest release](https://github.com/hieudoanm/open.prompter/releases/tag/latest):
 
 | Platform            | Asset                                       |
 | ------------------- | ------------------------------------------- |
@@ -29,10 +17,3 @@ Each asset carries a `<asset>.sha256` checksum file. Verify after downloading:
 ```bash
 shasum -a 256 -c open-prompter-<triple>.sha256
 ```
-
-## Landing site
-
-Every push to `master` that touches the landing package runs `ci-landing.yaml`
-(format/lint/typecheck/test/build) and deploys the static export to GitHub
-Pages. There is no versioned landing release — the deployed site always
-reflects `master`.

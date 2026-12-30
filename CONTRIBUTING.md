@@ -31,3 +31,11 @@ pnpm build
   `make catalog` — never hand-edit it.
 - After changing branding SVGs, run `make assets` and commit the regenerated
   PNGs and synced public assets.
+
+## Releasing
+
+Binary releases are rolling: `scripts/release.sh` dispatches `ci-release.yaml` (default tag `latest`), which collects the `ci-cross-rune.yaml` per-platform artifacts. Landing:  
+Every push to `master` that touches the landing package runs `ci-landing.yaml`
+(format/lint/typecheck/test/build) and deploys the static export to GitHub
+Pages. There is no versioned landing release — the deployed site always
+reflects `master`.
