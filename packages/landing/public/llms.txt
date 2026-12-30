@@ -1,0 +1,18 @@
+# open.prompter
+
+> open.prompter is a native cross-platform teleprompter — load a script, press play, and text scrolls at a steady, adjustable pace. One small binary for macOS, Linux and Windows; MIT-licensed open source.
+
+## Key facts
+
+- **What**: native teleprompter desktop app built with Rune (Rust)
+- **Cost**: free, MIT-licensed; no accounts, no payments
+- **Install**: `curl -fsSL https://raw.githubusercontent.com/hieudoanm/open.prompter/master/scripts/install.sh | bash`
+- **Privacy**: scripts are local files; the app makes zero network calls
+- **Source**: https://github.com/hieudoanm/open.prompter
+
+## Links
+
+- [Home](https://hieudoanm.github.io/open.prompter/)
+- [Downloads](https://hieudoanm.github.io/open.prompter/downloads/)
+- [Full documentation](https://hieudoanm.github.io/open.prompter/llms-full.txt)
+- [Markdown overview](https://hieudoanm.github.io/open.prompter/index.md)

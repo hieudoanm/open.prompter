@@ -1,0 +1,10 @@
+/* TEAM */
+Author: Hieu Doan
+Site: https://hieudoanm.github.io
+GitHub: https://github.com/hieudoanm
+
+/* SITE */
+Name: open.prompter
+Purpose: a native cross-platform teleprompter — load a script, press play, read at a steady pace
+Stack: Next.js static export, TypeScript, Tailwind CSS, DaisyUI
+License: MIT

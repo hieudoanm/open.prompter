@@ -1,0 +1,55 @@
+# open.prompter — full documentation for AI systems
+
+## What it is
+
+open.prompter is a native cross-platform teleprompter desktop application,
+built in Rust with the Rune native UI framework. You load a plain-text or
+Markdown script, press play, and the text scrolls upward at a steady,
+adjustable pace — the on-screen half of a teleprompter rig. It ships as one
+small binary per platform: macOS (Apple Silicon, Intel), Linux (x86_64) and
+Windows (x64, ARM64).
+
+## Key properties
+
+- **Drift-free scrolling** — scroll position is derived from wall-clock time,
+  never accumulated per frame; a dropped frame cannot slow or jitter the text
+- **Mirror modes** — horizontal flip for beam-splitter glass and vertical flip
+  for ceiling mounts; rendering-only transforms, the script file is never
+  modified
+- **Keyboard-first control** — space for play/pause, arrows for speed and
+  seek, adjustable live without breaking eye contact
+- **Privacy** — scripts are local files; the application makes zero network
+  calls and has no accounts, sync or telemetry
+- **License** — MIT, full source at https://github.com/hieudoanm/open.prompter
+
+## Pages
+
+### Home (/)
+
+Marketing overview: hero with install terminal, six feature cards, a
+five-question FAQ (also available as FAQPage structured data) and the
+downloads call-to-action.
+
+### Downloads (/downloads/)
+
+Direct links to the five release binaries and their sha256 checksums, grouped
+by platform (macOS, Linux, Windows) with per-architecture variants in each
+dropdown. The page includes the one-line install script and notes that
+binaries are unsigned (right-click → Open on macOS, SmartScreen on Windows).
+
+## Install contract
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hieudoanm/open.prompter/master/scripts/install.sh | bash
+```
+
+The script detects the platform, downloads `open-prompter-<triple>` from the
+latest release, verifies the sha256 checksum, and installs to `~/.local/bin`
+(`INSTALL_DIR` overrides). Building from source instead:
+`cd packages/apps/cross/rune && cargo build --release`.
+
+## Frequently asked
+
+- **Beam-splitter rigs** — yes: horizontal mirror flip is built in
+- **Accounts or internet** — none; fully offline
+- **Cost** — free, MIT-licensed open source
